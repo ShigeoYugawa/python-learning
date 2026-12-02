@@ -18,22 +18,23 @@
 # --------------------------------------------------
 
 # 30歳以上（30歳を含む）のレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator ge --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator ge --value 30
 
 # 30歳より大きいレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator gt --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator gt --value 30
 
 # 30歳と一致するレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator eq --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator eq --value 30
 
 # 30歳以下のレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator le --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator le --value 30
 
 # 30歳未満のレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator lt --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator lt --value 30
 
 # 30歳と一致しないレコードを抽出
-# python csv_extractor.py input\users.csv output\filtered.csv --operator ne --value 30
+# python csv_extractor.py --input_path input\users.csv --output_path output\filtered.csv --operator ne --value 30
+
 
 
 import argparse
@@ -50,13 +51,12 @@ from pathlib import Path
 # 定数
 # --------------------------------------------------
 
-# 比較演算子と比較関数の対応
 OPERATORS = {
-    "gt": operator.gt,
-    "ge": operator.ge,
-    "eq": operator.eq,
-    "le": operator.le,
     "lt": operator.lt,
+    "le": operator.le,
+    "eq": operator.eq,
+    "ge": operator.ge,
+    "gt": operator.gt,
     "ne": operator.ne,
 }
 
@@ -66,10 +66,13 @@ OPERATORS = {
 # --------------------------------------------------
 
 class CustomArgumentParser(argparse.ArgumentParser):
-    """コマンドライン引数のエラー表示をカスタマイズする。"""
+    """
+    エラー表示をカスタマイズして正常処理表示とデザインを揃える
+    使い方：
+        parser = CustomArgumentParser()
+    """
 
     def error(self, message: str) -> None:
-        # エラーメッセージを標準エラー出力に表示する
         self.exit(2, f"[ERROR] {message}\n")
 
 
@@ -78,25 +81,53 @@ class CustomArgumentParser(argparse.ArgumentParser):
 # --------------------------------------------------
 
 def extract_csv(
-        input_path: Path,
-        output_path: Path,
-        operator_type: str,
-        value: int
+    input_path: Path,
+    output_path: Path,
+    operator_type: str,
+    value: int
 ) -> None:
 
-    # 入力ファイルと出力ファイルが同一でないことを確認する（絶対パスで比較）
-    if input_path.resolve() == output_path.resolve():
-        raise ValueError("入力ファイルと出力ファイルに同じパスは指定できません。")
+    # ガード句
+    # ----------------------------------------------
+    
+    # 入力ファイルの存在確認
+    if not input_path.exists():
+        raise FileNotFoundError(
+            f"入力ファイルが見つかりません: {input_path}"
+    )
 
     # 入力パスがディレクトリでないことを確認する
     if input_path.is_dir():
-        raise IsADirectoryError(f"入力パスがディレクトリです: {input_path}")
+        raise IsADirectoryError(
+            f"入力パスがディレクトリです: {input_path}"
+    )
+
+    # 入力パスが通常ファイルであることを確認
+    if not input_path.is_file():
+        raise ValueError(
+            f"入力パスが通常ファイルではありません: {input_path}"
+    )
+
+    # 入力ファイルと出力ファイルが同一でないことを確認する（絶対パスで比較）
+    if input_path.resolve() == output_path.resolve():
+        raise ValueError(
+            "入力ファイルと出力ファイルに同じパスは指定できません。"
+    )
+
+
+    # ファイル操作
+    # ----------------------------------------------
 
     # 演算子のキー（gt / ge / eq など）から対応する比較関数を取得する
     # 動作イメージ: operator_type が "ge" の場合、operator.ge を取得する
+    if operator_type not in OPERATORS:
+        raise ValueError(
+            f"無効な比較演算子です: {operator_type}"
+        )
+
     comparison = OPERATORS[operator_type]
 
-    # CSVファイルを読み込む
+    # 入力CSVファイルを開く
     with input_path.open(
         mode="r",
         encoding="utf-8",
@@ -106,13 +137,16 @@ def extract_csv(
         # CSVの各行に共通して使用する、余分な列の値を取り出すための専用キーを生成する
         extra_fields_key = object()
 
-        # CSVファイルを読み込む
+        # DictReaderでCSVを読み込む
         reader = csv.DictReader(
             input_file,
             restkey=extra_fields_key, # ヘッダーより余分な列を格納するキー
-            restval=None,             # ヘッダーより不足している列に設定する値
-            strict=True               # 不正なCSV構文を厳密に検査する
+            restval=None,
+            strict=True
         )
+
+        # ガード句
+        # ----------------------------------------------
 
         # ヘッダーの存在を確認する
         if not reader.fieldnames:
@@ -132,6 +166,10 @@ def extract_csv(
             exist_ok=True
         )
 
+
+        # 書き込み処理
+        # ----------------------------------------------
+
         # 一時ファイルのパスを管理する
         temp_path = None
 
@@ -140,24 +178,16 @@ def extract_csv(
             with tempfile.NamedTemporaryFile(
                 mode="w",
                 encoding="utf-8",
-
-                # CSVモジュール側で改行を制御するため空文字を指定
-                # Windows環境で余分な空行が発生するのを防ぐ
                 newline="",
-
                 dir=output_path.parent,
-                prefix=f".{output_path.name}.", # 一時ファイル名の接頭辞
-                suffix=".tmp",                  # 一時ファイル名の拡張子
-
-                # 自動削除を無効化
-                # コンテキストマネージャー(with)を抜けてもファイルを残す
+                prefix=f".{output_path.name}.",
+                suffix=".tmp",
                 delete=False
-
             ) as temp_file:
 
                 temp_path = Path(temp_file.name)
 
-                # CSV書き込みオブジェクトを作成する
+                # DictWriterを作成する
                 writer = csv.DictWriter(
                     temp_file,
                     fieldnames=reader.fieldnames
@@ -169,6 +199,9 @@ def extract_csv(
                 # CSVレコードを1行ずつ処理する
                 for row in reader:
 
+                    # ガード句
+                    # ----------------------------------------------
+
                     # 余分な列が存在する場合はエラー
                     if extra_fields_key in row:
                         raise ValueError(
@@ -177,8 +210,6 @@ def extract_csv(
                         )
 
                     # 列が不足している場合はエラー
-                    # None  : CSVに列自体が存在しない（列数不足）
-                    # ""    : 列は存在するが、値が空文字（空欄）
                     missing_fields = [
                         field
                         for field in reader.fieldnames
@@ -188,30 +219,28 @@ def extract_csv(
                     if missing_fields:
                         raise ValueError(
                             f"CSVの列数がヘッダーと一致しません。"
+                            f"不足している列: {missing_fields}。"
                             f"行番号: {reader.line_num}"
                         )
 
                     try:
-                        # 年齢を整数に変換する
+                        # age列の値を整数に変換する
                         age = int(row["age"].strip())
-
                     except (ValueError, TypeError):
-                        # 整数に変換できない値（文字列・空欄・Noneなど）は対象外とする
                         continue
 
-                    # 取得した比較関数に年齢と閾値を渡して比較する
-                    # 動作イメージ: comparison(35, 30) は operator.ge(35, 30) と同じ
-                    # 比較結果がFalseの場合、対象レコードをスキップする
+                    # 30歳未満の場合はスキップする
                     if not comparison(age, value):
                         continue
+
 
                     # 条件に一致するレコードを書き込む
                     writer.writerow(row)
 
-            # 一時ファイルを正式な出力ファイルに置き換える
+            # 一時ファイルを正式な出力ファイルに置換する
             os.replace(temp_path, output_path)
 
-            # 正常に置き換えたため一時ファイルの管理を終了する
+            # 一時ファイル管理を終了
             temp_path = None
 
         finally:
@@ -227,12 +256,7 @@ def extract_csv(
 
 def parse_args() -> argparse.Namespace:
 
-    # エラーメッセージをカスタマイズするため、カスタムパーサーを使用する
-    # parser = argparse.ArgumentParser(  # 標準のArgumentParser
-    #
-    # 出力例：
-    # > python .\csv_extractor.py
-    # [ERROR] the following arguments are required: input_path, output_path, --operator, --value
+    # カスタムパーサーでエラー表示を正常処理表示と揃える
     parser = CustomArgumentParser(
         description=(
             "CSVファイルを読み込み、指定した条件に一致するレコードを抽出して、"
@@ -241,22 +265,28 @@ def parse_args() -> argparse.Namespace:
     )
 
     parser.add_argument(
-        "input_path",
+        "--input_path",
         type=Path,
+        required=True,
         help="読み込むCSVファイルのパス"
     )
 
     parser.add_argument(
-        "output_path",
+        "--output_path",
         type=Path,
+        required=True,
         help="書き込むCSVファイルのパス"
     )
 
     parser.add_argument(
-        "--operator",
+        "--operator_type",
         choices=OPERATORS.keys(),
         required=True,
-        help="比較演算子（gt: より大きい / ge: 以上 / eq: 一致 / le: 以下 / lt: 未満 / ne: 不一致）"
+        help=(
+            "比較演算子"
+            "（lt: 未満 / le: 以下 / eq: 一致 / "
+            "ge: 以上 / gt: より大きい / ne: 不一致）"
+        )
     )
 
     parser.add_argument(
@@ -278,31 +308,24 @@ def main() -> int:
     args = parse_args()
 
     try:
+        # CSV抽出処理を呼び出す
         extract_csv(
             args.input_path,
             args.output_path,
-            args.operator,
+            args.operator_type,
             args.value
         )
 
     except (OSError, csv.Error, ValueError) as error:
-
-        # エラーを標準エラー出力に表示する
         print(f"[ERROR] {error}", file=sys.stderr)
-
         return 1
 
-    print("[SUCCESS] CSV抽出処理が完了しました。")
-
+    print("[SUCCESS] CSVの抽出処理が完了しました。")
     return 0
-
 
 # --------------------------------------------------
 # エントリーポイント
 # --------------------------------------------------
 
 if __name__ == "__main__":
-    # スクリプトとして直接実行された場合のみ main() を呼び、
-    # その戻り値を終了コードとしてOSに返す
     raise SystemExit(main())
-
